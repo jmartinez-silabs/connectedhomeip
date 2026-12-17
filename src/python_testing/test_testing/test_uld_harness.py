@@ -29,6 +29,7 @@ import dns.name
 import dns.opcode
 import dns.rcode
 import dns.rdatatype
+import dns.rrset
 import dns.update
 
 from matter.testing.uld import sig0, srp, tsr
@@ -167,6 +168,34 @@ class TestTsr(unittest.TestCase):
         message = dns.message.make_query("host.local.", "AAAA")
         message.use_edns(0, 0, 1232, options=[tsr.to_option(option), dns.edns.GenericOption(2, b"\x00" * 4)])
         self.assertEqual(tsr.from_message(dns.message.from_wire(message.to_wire())), [option])
+
+    def _mdns_response(self, options: list[tsr.TsrOption]) -> dns.message.Message:
+        response = dns.message.make_response(dns.message.make_query("_test._tcp.local.", "PTR"))
+        response.answer.append(dns.rrset.from_text("_test._tcp.local.", 120, "IN", "PTR", SERVICE.instance_name))
+        response.additional.append(dns.rrset.from_text(SERVICE.instance_name, 120, "IN", "SRV", f"0 0 8080 {HOST}"))
+        response.additional.append(dns.rrset.from_text(HOST, 120, "IN", "AAAA", "fe80::1"))
+        response.use_edns(0, 0, 1232, options=[tsr.to_option(option) for option in options])
+        return dns.message.from_wire(response.to_wire())
+
+    def test_find_problems_accepts_one_correct_option_per_owner_name(self):
+        # Records in message order: PTR (0), SRV (1), AAAA (2)
+        message = self._mdns_response([tsr.TsrOption(1, 0x1234, 5), tsr.TsrOption(2, 0x1234, 5)])
+        names = {dns.name.from_text(SERVICE.instance_name), dns.name.from_text(HOST)}
+        self.assertEqual(tsr.find_problems(message, names, 0x1234), [])
+
+    def test_find_problems_reports_missing_and_wrong_options(self):
+        message = self._mdns_response([tsr.TsrOption(1, 0x9999, 5)])
+        names = {dns.name.from_text(SERVICE.instance_name), dns.name.from_text(HOST)}
+        problems = tsr.find_problems(message, names, 0x1234)
+        self.assertEqual(len(problems), 2)
+
+    def test_find_problems_reports_two_options_for_one_name(self):
+        message = self._mdns_response([tsr.TsrOption(1, 0x1234, 5), tsr.TsrOption(1, 0x1234, 6)])
+        self.assertEqual(len(tsr.find_problems(message, {dns.name.from_text(SERVICE.instance_name)}, 0x1234)), 1)
+
+    def test_find_problems_ignores_messages_without_the_names(self):
+        message = self._mdns_response([])
+        self.assertIsNone(tsr.find_problems(message, {dns.name.from_text("other.local.")}, 0x1234))
 
 
 class TestUldServerEmulator(unittest.IsolatedAsyncioTestCase):

@@ -56,6 +56,7 @@ class SrpService:
 
 @dataclass(frozen=True)
 class ParsedSrpUpdate:
+    wire: bytes
     message: dns.message.Message
     zone: dns.name.Name
     host_name: dns.name.Name
@@ -237,6 +238,6 @@ def _parse_srp_update(wire: bytes) -> ParsedSrpUpdate:
         signature_valid = False
 
     return ParsedSrpUpdate(
-        message=message, zone=message.zone[0].name, host_name=host, addresses=tuple(addresses), key_rdata=key_rdata,
+        wire=wire, message=message, zone=message.zone[0].name, host_name=host, addresses=tuple(addresses), key_rdata=key_rdata,
         lease=lease[0], key_lease=lease[1], services=tuple(services),
         removed_instances=tuple(sorted(instances - set(srv))), signature_valid=signature_valid)

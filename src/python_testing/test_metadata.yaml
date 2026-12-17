@@ -200,3 +200,30 @@ dedicated_runner:
       reason:
           Needs root for its mocked BLE and Wi-Fi topology. Run it with sudo
           scripts/tests/run_python_test.py --load-from-env out/test_env.yaml.
+    - name: uld_support.py
+      reason:
+          Shared code of the TC_ULD_* test cases, not a test
+    - name: TC_ULD_1_1.py
+      reason:
+          Needs a DUT with ULD client functionality, and a Linux network
+          namespace or a link on which the test host can run emulated ULD
+          servers. CI cannot provide this yet.
+    - name: TC_ULD_1_2.py
+      reason:
+          Needs a DUT with ULD client functionality, and a Linux network
+          namespace or a link on which the test host can run emulated ULD
+          servers. CI cannot provide this yet.
+    - name: TC_ULD_1_3.py
+      reason:
+          Needs a DUT with ULD client functionality, and a Linux network
+          namespace or a link on which the test host can run emulated ULD
+          servers. CI cannot provide this yet.
+    - name: TC_ULD_2_1.py
+      reason:
+          Needs a DUT with ULD server functionality. CI cannot provide this yet.
+    - name: TC_ULD_2_2.py
+      reason:
+          Needs a DUT with ULD server functionality. CI cannot provide this yet.
+    - name: TC_ULD_2_3.py
+      reason:
+          Needs a DUT with ULD server functionality. CI cannot provide this yet.

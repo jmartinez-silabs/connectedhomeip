@@ -20,9 +20,11 @@ configured to use; `EXPERIMENTAL_OPTION_CODE` is in the local/experimental range
 
 import struct
 from dataclasses import dataclass
+from typing import Optional
 
 import dns.edns
 import dns.message
+import dns.name
 
 EXPERIMENTAL_OPTION_CODE = 65001
 _OPTION_FORMAT = "!HII"  # RR Index, Key Checksum, Time Offset
@@ -62,3 +64,30 @@ def from_message(message: dns.message.Message, option_code: int = EXPERIMENTAL_O
             raise ValueError("TSR option has an unexpected length")
         options.append(TsrOption(*struct.unpack(_OPTION_FORMAT, data)))
     return options
+
+
+def find_problems(message: dns.message.Message, owner_names: set[dns.name.Name], checksum: int,
+                  option_code: int = EXPERIMENTAL_OPTION_CODE) -> Optional[list[str]]:
+    """Checks the TSR options for the records of the message whose owner name is in `owner_names`.
+
+    Each such owner name must have exactly one option, and it must have the key checksum.
+    Returns None if the message has no record with such an owner name, else the list of problems found.
+    """
+    owners = [rrset.name for section in (message.answer, message.authority, message.additional)
+              for rrset in section for _ in rrset]
+    present = {name for name in owners if name in owner_names}
+    if not present:
+        return None
+    options: dict[dns.name.Name, list[TsrOption]] = {name: [] for name in present}
+    problems = []
+    for option in from_message(message, option_code):
+        if option.rr_index >= len(owners):
+            problems.append(f"A TSR option has RR Index {option.rr_index}, but the message has {len(owners)} records")
+        elif owners[option.rr_index] in options:
+            options[owners[option.rr_index]].append(option)
+    for name, name_options in options.items():
+        if len(name_options) != 1:
+            problems.append(f"Expected one TSR option for {name}, found {len(name_options)}")
+        elif name_options[0].key_checksum != checksum:
+            problems.append(f"The TSR key checksum for {name} is {name_options[0].key_checksum:#x}, expected {checksum:#x}")
+    return problems

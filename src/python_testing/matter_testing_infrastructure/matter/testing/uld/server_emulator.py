@@ -23,7 +23,7 @@ import logging
 import struct
 import time
 from dataclasses import dataclass, field
-from typing import Callable, Mapping, Optional, Sequence
+from typing import Callable, Mapping, Optional
 
 import dns.exception
 import dns.flags
@@ -35,57 +35,14 @@ import dns.rdataclass
 import dns.rdatatype
 import dns.rdtypes.ANY.TXT
 import dns.rrset
-from zeroconf import ServiceInfo
-from zeroconf.asyncio import AsyncZeroconf
 
 from . import srp
+from .mdns import ULD_SERVICE_TYPE, MdnsAdvertiser
 
 LOGGER = logging.getLogger(__name__)
 
-ULD_SERVICE_TYPE = "_uld._tcp.local."
 DEFAULT_ZONE = "local."
 SUBTYPE_SEPARATOR = "._sub."
-
-
-def uld_properties(version: Optional[int] = 1, priority: Optional[int] = 8, seq: Optional[int] = 1) -> dict[str, str]:
-    """TXT keys of a `_uld._tcp` advertisement. A value of None leaves the key out, to build invalid ads."""
-    properties = {"v": version, "pri": priority, "seq": seq}
-    return {key: str(value) for key, value in properties.items() if value is not None}
-
-
-class UldAdvertiser:
-    """Publishes a `_uld._tcp` service instance using mDNS."""
-
-    def __init__(self, instance_name: str, port: int, addresses: Sequence[str], properties: Mapping[str, str],
-                 interfaces: Optional[Sequence[str]] = None):
-        self._instance_name = instance_name
-        self._port = port
-        self._addresses = list(addresses)
-        self._properties = dict(properties)
-        self._zeroconf = AsyncZeroconf(interfaces=list(interfaces)) if interfaces else AsyncZeroconf()
-        self._info: Optional[ServiceInfo] = None
-
-    def _service_info(self) -> ServiceInfo:
-        return ServiceInfo(ULD_SERVICE_TYPE, f"{self._instance_name}.{ULD_SERVICE_TYPE}", port=self._port,
-                           properties=self._properties, server=f"{self._instance_name}.local.",
-                           parsed_addresses=self._addresses)
-
-    async def start(self):
-        self._info = self._service_info()
-        await self._zeroconf.async_register_service(self._info)
-
-    async def update(self, properties: Mapping[str, str]):
-        """Replaces the TXT record of the advertised instance."""
-        self._properties = dict(properties)
-        self._info = self._service_info()
-        await self._zeroconf.async_update_service(self._info)
-
-    async def stop(self):
-        """Withdraws the instance with a goodbye record and closes the mDNS socket."""
-        if self._info is not None:
-            await self._zeroconf.async_unregister_service(self._info)
-            self._info = None
-        await self._zeroconf.async_close()
 
 
 @dataclass
@@ -275,3 +232,42 @@ class UldServerEmulator(asyncio.DatagramProtocol):
                 if wanted:
                     answers.append(dns.rrset.from_text_list(name, ttl, "IN", dns.rdatatype.to_text(rdtype), wanted))
         return answers, additional
+
+
+class UldServer:
+    """A server emulator together with the `_uld._tcp` mDNS advertisement that announces it."""
+
+    def __init__(self, instance_name: str, address: str, port: int, **emulator_args):
+        self.instance_name = instance_name
+        self.address = address
+        self.emulator = UldServerEmulator(**emulator_args)
+        self._port = port
+        self._advertiser: Optional[MdnsAdvertiser] = None
+
+    async def start(self, properties: Optional[Mapping[str, str]] = None):
+        """Binds the socket. The server is advertised if `properties` is given."""
+        await self.emulator.start(self.address, self._port)
+        if properties is not None:
+            await self.advertise(properties)
+
+    async def advertise(self, properties: Mapping[str, str], with_address: bool = True):
+        """Starts the advertisement, or replaces its TXT record if it is running.
+
+        with_address=False leaves out the AAAA record, to build an invalid advertisement.
+        """
+        if self._advertiser is None:
+            self._advertiser = MdnsAdvertiser(ULD_SERVICE_TYPE, self.instance_name, self.emulator.port,
+                                              [self.address.split("%")[0]] if with_address else [], properties)
+            await self._advertiser.start()
+        else:
+            await self._advertiser.update(properties)
+
+    async def withdraw(self):
+        """Stops the advertisement with a goodbye record."""
+        if self._advertiser is not None:
+            await self._advertiser.stop()
+            self._advertiser = None
+
+    async def stop(self):
+        await self.withdraw()
+        self.emulator.stop()
