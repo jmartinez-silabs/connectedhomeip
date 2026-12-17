@@ -88,6 +88,12 @@ pw_python_package("matter-testing-module") {
     "matter/testing/taglist_and_topology_test.py",
     "matter/testing/tasks.py",
     "matter/testing/timeoperations.py",
+    "matter/testing/uld/__init__.py",
+    "matter/testing/uld/client_emulator.py",
+    "matter/testing/uld/server_emulator.py",
+    "matter/testing/uld/sig0.py",
+    "matter/testing/uld/srp.py",
+    "matter/testing/uld/tsr.py",
   ]
   tests = [
     "matter/testing/test_metadata.py",
