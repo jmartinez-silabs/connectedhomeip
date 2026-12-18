@@ -21,7 +21,6 @@
 #include <lib/dnssd/uld/DeleteRecord.h>
 #include <lib/dnssd/uld/KeyRecord.h>
 #include <lib/dnssd/uld/OptRecord.h>
-#include <lib/dnssd/uld/Sig0Record.h>
 #include <lib/dnssd/uld/UpdateBuilder.h>
 #include <lib/dnssd/wire/records/Ptr.h>
 #include <lib/dnssd/wire/records/Srv.h>
@@ -58,7 +57,6 @@ TEST(TestUpdateBuilder, BeginSetsOpcodeUpdate)
 TEST(TestUpdateBuilder, MinimalUpdateWithZoneDeleteAddOptAndSig)
 {
     uint8_t buffer[512];
-    uint8_t signature[kP256RawSignatureSize] = {};
 
     Crypto::P256Keypair keypair;
     ASSERT_EQ(keypair.Initialize(Crypto::ECPKeyTarget::ECDSA), CHIP_NO_ERROR);
@@ -71,7 +69,6 @@ TEST(TestUpdateBuilder, MinimalUpdateWithZoneDeleteAddOptAndSig)
     SrvResourceRecord srv(kInstance, kHost, 5540);
     KeyResourceRecord key(kHost, keypair.Pubkey());
     OptLeaseRecord opt(/*udpPayloadSize=*/1232, /*leaseSeconds=*/7200, /*keyLeaseSeconds=*/86400);
-    Sig0ResourceRecord sig(kHost, ByteSpan(signature));
 
     builder.AddZone(kZone);
     builder.AddUpdate(delAny);
@@ -79,7 +76,7 @@ TEST(TestUpdateBuilder, MinimalUpdateWithZoneDeleteAddOptAndSig)
     builder.AddUpdate(srv);
     builder.AddUpdate(key);
     builder.AddAdditional(opt);
-    builder.AddAdditional(sig);
+    EXPECT_EQ(builder.AddSignature(kHost, keypair), CHIP_NO_ERROR);
 
     EXPECT_EQ(builder.Header().GetQueryCount(), 1);      // ZONE
     EXPECT_EQ(builder.Header().GetAnswerCount(), 0);     // Prerequisite

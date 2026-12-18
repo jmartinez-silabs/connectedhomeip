@@ -19,6 +19,7 @@
 #include <cstddef>
 #include <cstdint>
 
+#include <crypto/CHIPCryptoPAL.h>
 #include <lib/core/CHIPError.h>
 #include <lib/dnssd/wire/DnsHeader.h>
 #include <lib/dnssd/wire/QName.h>
@@ -61,6 +62,7 @@ public:
     void Begin(uint16_t messageId)
     {
         mBuildStarted = true;
+        mSigned       = false;
         mBuildOk      = (mBuffer != nullptr) && (mSize >= HeaderRef::kSizeBytes);
         VerifyOrReturn(mBuildOk);
 
@@ -113,6 +115,25 @@ public:
      */
     void AddAdditional(const ResourceRecord & record) { AddRecord(ResourceType::kAdditional, record); }
 
+    /**
+     * @brief Signs the message built so far (RFC 2931) and appends the SIG(0) record to the additional section.
+     *
+     * Shall be called after all other records are added. No record may be added afterwards.
+     * The signature covers the RDATA fields of the SIG(0) record followed by the encoded message before the
+     * SIG(0) record is added. The key tag is derived from the public key of @p keypair.
+     *
+     * The unused space of the output buffer is used as scratch space and must be large enough for the SIG(0) RDATA.
+     *
+     * @param signerName  Name of the host that owns the key.
+     * @param inception   SIG(0) inception time. Zero if the sender has no clock.
+     * @param expiration  SIG(0) expiration time. Zero if the sender has no clock.
+     *
+     * @return CHIP_ERROR_BUFFER_TOO_SMALL if the message or the SIG(0) record does not fit in the output buffer,
+     *         or the error of the signing operation.
+     */
+    CHIP_ERROR AddSignature(FullQName signerName, const Crypto::P256Keypair & keypair, uint32_t inception = 0,
+                            uint32_t expiration = 0);
+
     HeaderRef & Header()
     {
         VerifyOrDie(mBuildStarted && mBuildOk);
@@ -133,6 +154,7 @@ private:
         VerifyOrDie(mBuildStarted);
         VerifyOrReturn(mBuildOk);
         VerifyOrDie(mHeader.GetQueryCount() == 1);
+        VerifyOrDie(!mSigned);
 
         if (type == ResourceType::kAnswer)
         {
@@ -154,6 +176,7 @@ private:
     size_t mSize       = 0;
     bool mBuildOk      = false;
     bool mBuildStarted = false;
+    bool mSigned       = false;
 };
 
 } // namespace Uld

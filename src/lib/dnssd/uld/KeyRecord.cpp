@@ -67,6 +67,31 @@ CHIP_ERROR KeyResourceRecord::Parse(ByteSpan rdata, Crypto::P256PublicKey & publ
     return CHIP_NO_ERROR;
 }
 
+CHIP_ERROR ComputeKeyTag(const Crypto::P256PublicKey & publicKey, uint16_t & keyTag)
+{
+    VerifyOrReturnError(publicKey.IsUncompressed(), CHIP_ERROR_INVALID_ARGUMENT);
+
+    // flags (u16) | protocol (u8) | algorithm (u8)
+    constexpr size_t kKeyMetadataSize = 4;
+
+    uint8_t rdata[kKeyMetadataSize + kP256RawPublicKeySize];
+    Encoding::BigEndian::BufferWriter writer(rdata, sizeof(rdata));
+    writer.Put16(KeyResourceRecord::kKeyFlags)
+        .Put8(KeyResourceRecord::kKeyProtocolDnssec)
+        .Put8(kKeyAlgorithmEcdsaP256)
+        .Put(publicKey.ConstBytes() + 1, kP256RawPublicKeySize);
+    VerifyOrReturnError(writer.Fit(), CHIP_ERROR_INTERNAL);
+
+    uint32_t sum = 0;
+    for (size_t i = 0; i < sizeof(rdata); i++)
+    {
+        sum += (i % 2 == 0) ? (static_cast<uint32_t>(rdata[i]) << 8) : rdata[i];
+    }
+    sum += (sum >> 16) & 0xFFFF;
+    keyTag = static_cast<uint16_t>(sum & 0xFFFF);
+    return CHIP_NO_ERROR;
+}
+
 } // namespace Uld
 } // namespace Dnssd
 } // namespace chip

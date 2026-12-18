@@ -63,6 +63,13 @@ private:
     Crypto::P256PublicKey mPublicKey;
 };
 
+/**
+ * Computes the key tag (RFC 4034 Appendix B) of the KEY RDATA that KeyResourceRecord writes for @p publicKey.
+ *
+ * @return CHIP_ERROR_INVALID_ARGUMENT if @p publicKey is not an uncompressed P-256 point.
+ */
+CHIP_ERROR ComputeKeyTag(const Crypto::P256PublicKey & publicKey, uint16_t & keyTag);
+
 } // namespace Uld
 } // namespace Dnssd
 } // namespace chip

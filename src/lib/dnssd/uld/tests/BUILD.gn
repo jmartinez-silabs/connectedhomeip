@@ -25,6 +25,7 @@ chip_test_suite("tests") {
     "TestKeyRecord.cpp",
     "TestOptRecord.cpp",
     "TestSig0Record.cpp",
+    "TestSig0SignVerify.cpp",
     "TestUpdateBuilder.cpp",
     "TestUpdateResponse.cpp",
   ]

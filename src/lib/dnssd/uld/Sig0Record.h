@@ -37,8 +37,8 @@ class Sig0ResourceRecord : public ResourceRecord
 public:
     Sig0ResourceRecord(const FullQName & signerName, ByteSpan signature, uint16_t keyTag = 0, uint32_t inception = 0,
                        uint32_t expiration = 0) :
-        ResourceRecord(QType::SIG, FullQName()),
-        mSignerName(signerName), mSignature(signature), mKeyTag(keyTag), mInception(inception), mExpiration(expiration)
+        ResourceRecord(QType::SIG, FullQName()), mSignerName(signerName), mSignature(signature), mKeyTag(keyTag),
+        mInception(inception), mExpiration(expiration)
     {
         SetClass(QClass::ANY);
         SetTtl(0);
@@ -47,14 +47,11 @@ public:
     FullQName GetSignerName() const { return mSignerName; }
     ByteSpan GetSignature() const { return mSignature; }
 
-protected:
-    bool WriteData(RecordWriter & out) const override
+    /**
+     * Writes the RDATA fields that precede the signature. RFC 2931 section 3 signs these bytes followed by the DNS message.
+     */
+    bool WriteRdataWithoutSignature(RecordWriter & out) const
     {
-        if (mSignature.size() != kP256RawSignatureSize)
-        {
-            return false;
-        }
-
         out.Put16(0) // type covered
             .Put8(kKeyAlgorithmEcdsaP256)
             .Put8(0)  // labels
@@ -65,6 +62,22 @@ protected:
 
         // RFC 3597 §4: names embedded in SIG RDATA must not be compressed.
         out.WriteQNameUncompressed(mSignerName);
+        return out.Fit();
+    }
+
+protected:
+    bool WriteData(RecordWriter & out) const override
+    {
+        if (mSignature.size() != kP256RawSignatureSize)
+        {
+            return false;
+        }
+
+        if (!WriteRdataWithoutSignature(out))
+        {
+            return false;
+        }
+
         out.Writer().Put(mSignature.data(), mSignature.size());
         return out.Fit();
     }
